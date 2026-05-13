@@ -7,6 +7,9 @@ It opens the VPN web login in Chrome or Chromium, waits until the VPN cookie is
 issued, then either starts OpenConnect automatically or prints the exact
 OpenConnect command to run manually.
 
+`ocgo` can also prefill visible username and password fields in the browser
+login form through a pluggable credential source.
+
 ## Why
 
 Some VPN deployments authenticate users through a browser flow instead of a
@@ -74,13 +77,13 @@ Typical install steps:
 ```sh
 # 1. Download both the archive and its matching .sha256 file from GitHub Releases
 # 2. Verify the checksum if desired
-shasum -a 256 -c ocgo_v0.1.0_linux_amd64.tar.gz.sha256
+shasum -a 256 -c ocgo_v1.0.1_linux_amd64.tar.gz.sha256
 
 # 3. Extract the archive
-tar -xzf ocgo_v0.1.0_linux_amd64.tar.gz
+tar -xzf ocgo_v1.0.1_linux_amd64.tar.gz
 
 # 4. Install the binary somewhere in PATH
-sudo install -m 0755 ocgo_v0.1.0_linux_amd64/ocgo /usr/local/bin/ocgo
+sudo install -m 0755 ocgo_v1.0.1_linux_amd64/ocgo /usr/local/bin/ocgo
 ```
 
 The checksum command expects the archive and `.sha256` file to be in the same
@@ -105,7 +108,7 @@ nix run github:ppanconi/ocgo -- -h
 Run a specific tagged release:
 
 ```sh
-nix run github:ppanconi/ocgo/v0.1.0 -- -h
+nix run github:ppanconi/ocgo/v1.0.1 -- -h
 ```
 
 On Linux, the flake package wraps `ocgo` with Nix-provided `openconnect` and
@@ -121,14 +124,14 @@ nix profile install github:ppanconi/ocgo
 Or install a specific tagged release:
 
 ```sh
-nix profile install github:ppanconi/ocgo/v0.1.0
+nix profile install github:ppanconi/ocgo/v1.0.1
 ```
 
 Use it from a NixOS configuration:
 
 ```nix
 {
-  inputs.ocgo.url = "github:ppanconi/ocgo/v0.1.0";
+  inputs.ocgo.url = "github:ppanconi/ocgo/v1.0.1";
 
   outputs = { nixpkgs, ocgo, ... }: {
     nixosConfigurations.my-host = nixpkgs.lib.nixosSystem {
@@ -214,6 +217,87 @@ Flow:
 -no-c
     print the OpenConnect command after login instead of asking sudo and
     starting the VPN
+
+-v
+    print verbose progress logs to stdout
+
+-verbose
+    print verbose progress logs to stdout
+
+-auth-source string
+    credential source to use for browser form prefilling: auto, none, env, or
+    keychain (default "auto")
+
+-auth-account string
+    account or username to use when retrieving authentication credentials
+
+-auth-keychain string
+    macOS keychain path to search instead of the default keychain search list
+
+-auth-server string
+    server name to use when retrieving keychain internet-password credentials;
+    defaults to the server URL host
+```
+
+## Credential Prefill
+
+`ocgo` keeps the browser flow in the normal desktop user session and retrieves
+credentials through a runtime-selected provider. By default, `ocgo` uses the
+mandatory VPN URL to derive the server hostname and then chooses the most
+appropriate provider for the current system.
+
+The current providers are:
+
+- `auto`: prefer explicit environment variables, otherwise try the platform default store
+- `none`: disable prefilling
+- `env`: load credentials from environment variables
+- `keychain`: read an internet password from macOS Keychain
+
+In the normal case, no extra authentication flags are required:
+
+```sh
+ocgo https://vpn.example.org/saml
+```
+
+To see progress logs for credential lookup, browser startup, automatic form
+filling, and cookie detection:
+
+```sh
+ocgo --verbose https://vpn.example.org/saml
+```
+
+On macOS, that automatically uses `vpn.example.org` as the Keychain
+internet-password server name. If that default lookup is too broad, narrow it
+with overrides such as `--auth-account`, `--auth-server`, or `--auth-keychain`.
+
+Environment-variable source:
+
+```sh
+OCGO_AUTH_USERNAME='alice@example.org' \
+OCGO_AUTH_PASSWORD='correct horse battery staple' \
+ocgo --auth-source env https://vpn.example.org/saml
+```
+
+Both variables must be set. `ocgo` looks for common visible username, email,
+text, and password fields, dispatches normal `input` / `change` events after
+setting values so typical login forms react as if the user typed them, and then
+attempts one automatic form submission.
+
+macOS Keychain source:
+
+```sh
+ocgo --auth-source keychain https://vpn.example.org/saml
+```
+
+By default, `ocgo` uses the hostname from the VPN URL as the Keychain internet
+password server name. If more than one matching item exists, narrow the lookup:
+
+```sh
+ocgo \
+  --auth-source keychain \
+  --auth-account 'alice@example.org' \
+  --auth-server 'vpn.example.org' \
+  https://vpn.example.org/saml
 ```
 
 ## Examples
